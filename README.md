@@ -7,6 +7,7 @@ The projects our Discord is building, ranked by the people who help.
 - **Ranking track:** projects race by contributors, stars, growth, commits or forks
 - **Project pages:** what each project needs, who is on it, and its live GitHub numbers
 - **Contributions:** log what you did in one sentence and your face joins the lane
+- **Rider game:** click the cyclist and jump over the tea glasses
 - **Admin panel:** sample data, members, projects and announcements
 
 Anyone can browse. You need an account only to add a project or contribute.

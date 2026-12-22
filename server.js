@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import api from './api/index.js';
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mp3': 'audio/mpeg' };
 const root = new URL('./public/', import.meta.url).pathname, port = process.env.PORT || 3000;
 createServer(async (req, res) => {
   if (req.url.startsWith('/api/')) return api(req, res);

@@ -342,7 +342,7 @@ function draw(fresh) {
 }
 /* ask the server to re-check any repository that is due, then show the new numbers */
 async function fresh() {
-  if (document.hidden) return;
+  if (document.hidden || document.body.classList.contains('playing')) return;
   try { const r = await api('GET', 'sync'); if (r.synced && !racing && !document.querySelector('dialog[open]')) { take(await api('GET', 'state')); draw('same'); } } catch {}
 }
 (async () => {
