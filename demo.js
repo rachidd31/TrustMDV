@@ -26,10 +26,10 @@ window.DEMO_API = async (method, path, b = {}) => {
     return panel();
   }
   if (a === 'me') { if (!b.name?.trim()) bad('Add your name.'); Object.assign(user(me), b); return out(); }
-  if (a === 'contributions') { if (id < 0) bad('This is sample data. Turn it off in the admin panel.'); if (sub) D.contributions.find(c => c.id == id).confirmed = true; else D.contributions = D.contributions.filter(c => c.id != id); return out(); }
+  if (a === 'contributions') { if (id < 0) bad('This is example data. Turn it off in the admin panel.'); if (sub) D.contributions.find(c => c.id == id).confirmed = true; else D.contributions = D.contributions.filter(c => c.id != id); return out(); }
   const p = allP().find(p => p.slug === id);
   if (sub) { if (!b.note?.trim()) bad('Say what you did in a few words.'); if (b.url && !/^https:\/\//.test(b.url)) bad('Links must start with https://'); D.contributions.push({ id: ++D.seq, project_id: p.id, user_id: me, kind: b.kind, note: b.note.trim(), url: b.url, confirmed: p.owner_id === me, at: now() }); return out(); }
-  if (p?.sample) bad('This is a sample project. Turn sample data off in the admin panel instead.');
+  if (p?.sample) bad('This is an example project. Turn sample data off in the admin panel instead.');
   if (method === 'DELETE') { D.projects = D.projects.filter(x => x !== p); D.contributions = D.contributions.filter(c => c.project_id !== p.id); return out(); }
   if (!b.name?.trim()) bad('Give the project a name.'); if (!b.tagline?.trim()) bad('Add one line on what it does.');
   for (const k of ['site', 'image']) if (b[k] && !/^https:\/\//.test(b[k])) bad('Links must start with https://');

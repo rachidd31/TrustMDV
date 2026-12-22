@@ -199,3 +199,7 @@ form{padding:28px clamp(18px,4vw,32px) 30px;display:grid;gap:16px}form h2{font-s
 .hud{position:absolute;inset:8px max(16px,3vw) auto;display:flex;justify-content:space-between;align-items:center;gap:12px;font:800 26px/1 var(--h);font-stretch:75%}
 .hud button{min-height:44px;border:0;background:none;color:#fff;font:600 15px/1 "Hanken Grotesk",sans-serif;padding:0 4px;text-decoration:underline;text-underline-offset:3px}
 .head .msg{position:absolute;left:16px;right:16px;top:58px;text-align:center;font-weight:700;font-size:18px;max-width:none;pointer-events:none;text-wrap:balance}
+
+.eg{background:var(--soft);border-radius:5px;padding:1px 8px;font-size:14px;font-weight:600;margin-left:8px;white-space:nowrap}.ghi{width:20px;fill:none;stroke:currentColor;stroke-width:2}
+.log span,.feed p{overflow-wrap:anywhere}@media(max-width:600px){.eg{display:table;margin:3px 0}}
+.grow b{white-space:nowrap}@media(max-width:700px){.grow.big div:not(:first-child):not(:last-child) b{visibility:hidden}.grow.big div:last-child b{align-self:flex-end}}

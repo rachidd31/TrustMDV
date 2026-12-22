@@ -21,14 +21,14 @@ let P = [], U = new Map(), metric = 'contributors', racing = 0;
 const F = { q: '', cat: 'All', sort: 'contributors', open: false };
 
 const METRICS = {
-  contributors: { tab: 'Contributors', sort: 'Most contributors', get: p => p.crew.length },
+  contributors: { tab: 'Contributors', sort: 'Most contributors', get: p => p.people ?? p.crew.length },
   stars: { tab: 'Stars', sort: 'Most stars', get: p => p.stars ?? 0 },
-  growth: { tab: 'Growing fastest', sort: 'Growing fastest', get: p => p.crew.filter(c => c.at > Date.now() - 30 * DAY).length },
+  growth: { tab: 'Growing fastest', sort: 'Growing fastest', get: p => p.new30 ?? p.crew.filter(c => c.at > Date.now() - 30 * DAY).length },
   commits: { tab: 'Commits', sort: 'Most commits this month', get: p => p.commits30 ?? 0 },
   forks: { tab: 'Forks', sort: 'Most forks', get: p => p.forks ?? 0 },
 };
 const NOTES = {
-  contributors: 'Members who logged at least one contribution.', stars: 'GitHub stars.',
+  contributors: 'People who contributed at least once.', stars: 'GitHub stars.',
   growth: 'New contributors in the last 30 days.', commits: 'GitHub commits in the last 30 days.', forks: 'GitHub forks.',
 };
 
@@ -41,22 +41,26 @@ const api = window.DEMO_API || (async (method, path, body) => {
   return d;
 });
 
-const rank = (list, get) => [...list].sort((a, b) => get(b) - get(a) || b.crew.length - a.crew.length || (b.stars ?? 0) - (a.stars ?? 0) || a.name.localeCompare(b.name));
-const crewAt = (p, t) => p.crew.filter(c => c.at <= t).length;
+const rank = (list, get) => [...list].sort((a, b) => get(b) - get(a) || METRICS.contributors.get(b) - METRICS.contributors.get(a) || (b.stars ?? 0) - (a.stars ?? 0) || a.name.localeCompare(b.name));
+// example repositories carry a weekly count; members' projects are counted from their log
+const crewAt = (p, t) => p.hist ? p.hist[Math.max(0, 12 - Math.round((Date.now() - t) / (7 * DAY)))] : p.crew.filter(c => c.at <= t).length;
+const size = p => METRICS.contributors.get(p), unit = p => p.sample ? 'commit' : 'contribution';
 
 function take(state) {
   if (state.config.samples && window.SAMPLE) { const x = SAMPLE(); state = { ...state, projects: [...state.projects, ...x.projects], users: [...state.users, ...x.users], contributions: [...state.contributions, ...x.contributions] }; }
   S = state;
-  U = new Map(S.users.map(u => [u.id, { ...u, log: [] }]));
+  U = new Map(S.users.map(u => [u.id, { ...u, log: [], on: [] }]));
   P = S.projects.map(p => ({ ...p, color: COLORS[Math.abs(p.id) % 10], log: [], crew: [] }));
-  const byId = new Map(P.map(p => [p.id, p]));
+  const byId = new Map(P.map(p => [p.id, p])), given = new Map(S.projects.filter(p => p.sample).map(p => [p.id, p.crew]));
+  for (const p of P) for (const c of given.get(p.id) || []) p.crew.push({ u: U.get(c.id), at: +new Date(c.first), last: +new Date(c.last), n: c.n, kinds: new Set(['code']) });
   for (const c of [...S.contributions].sort((a, b) => new Date(a.at) - new Date(b.at))) {
     const p = byId.get(c.project_id), u = U.get(c.user_id); if (!p || !u) continue;
     const e = { ...c, at: +new Date(c.at), p, u };
-    p.log.push(e); u.log.push(e);
+    p.log.push(e); u.log.push(e); if (p.sample) continue;
     const m = p.crew.find(x => x.u === u);
     if (m) { m.n++; m.last = e.at; m.kinds.add(e.kind); } else p.crew.push({ u, at: e.at, last: e.at, n: 1, kinds: new Set([e.kind]) });
   }
+  for (const p of P) for (const c of p.crew) c.u.on.push({ p, n: c.n });
   const now = rank(P, METRICS.contributors.get), then = rank(P, p => crewAt(p, Date.now() - 7 * DAY));
   now.forEach((p, i) => { p.rank = i + 1; p.move = +new Date(p.created_at) > Date.now() - 7 * DAY ? null : then.indexOf(p) - i; });
 }
@@ -71,9 +75,10 @@ function logo(p) {
 }
 const n = x => x == null ? '–' : x >= 1e4 ? (x / 1e3).toFixed(x < 1e5 ? 1 : 0) + 'k' : x.toLocaleString('en');
 const s = (x, w) => `${n(x)} ${w}${x === 1 ? '' : 's'}`;
-const ago = t => { const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 14 ? `${d} days ago` : d < 60 ? `${Math.round(d / 7)} weeks ago` : `${Math.round(d / 30)} months ago`; };
+const ago = t => { const d = Math.floor((Date.now() - t) / DAY); return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 14 ? `${d} days ago` : d < 60 ? `${Math.round(d / 7)} weeks ago` : d < 700 ? `${Math.round(d / 30.4)} months ago` : `${Math.round(d / 365)} years ago`; };
 const since = t => { const m = Math.round((Date.now() - new Date(t)) / 6e4); return m < 2 ? 'just now' : m < 90 ? `${m} minutes ago` : m < 2880 ? `${Math.round(m / 60)} hours ago` : ago(+new Date(t)); };
 const tri = html`<svg viewBox="0 0 10 9" aria-hidden="true"><path d="M5 0l5 9H0z"/></svg>`;
+const GH = html`<svg class="ghi" viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="6" r="2"/><path d="M5 6v8M15 8c0 4-10 2-10 6"/></svg>`;
 const X = html`<button class="x" type="button" data-act="close" aria-label="Close"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15"/></svg></button>`;
 const weeks = p => Array.from({ length: WEEKS }, (_, i) => crewAt(p, Date.now() - (WEEKS - 1 - i) * 7 * DAY));
 const tags = t => (t || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -85,7 +90,7 @@ function buildTrack() {
   const k = Math.min(LANES, Math.max(P.length, 3));
   put($('#track'), html`${Array.from({ length: k }, (_, i) => html`<div class="lane" aria-hidden="true"><b>${i + 1}</b></div>`)}<div class="when" aria-hidden="true"></div>
   ${rank(P, METRICS[metric].get).map(p => html`<a class="run off" data-id="${p.id}" href="#p-${p.slug}"><span class="nm"><strong>${p.name}</strong><small><span class="ct">${p.category}</span>${p.featured && html`<span class="spot">Spotlight</span>`}${p.move === null ? html`<span class="mv">New</span>` : p.move ? html`<span class="mv ${p.move < 0 && 'dn'}">${tri}${Math.abs(p.move)} this week</span>` : ''}</small></span>
-  <span class="go"><span class="trail" style="--c:${p.color}"><span class="avs">${p.crew.slice(0, 40).map((c, i) => html`<i style="--i:${i}" data-at="${c.at}">${av(c.u)}</i>`)}</span>${logo(p)}</span><span class="val"></span></span></a>`)}`);
+  <span class="go"><span class="trail" style="--c:${p.color}"><span class="avs">${p.crew.slice(0, 40).sort((a, b) => p.sample ? 0 : a.at - b.at).map((c, i) => html`<i style="--i:${i}" data-at="${c.at}">${av(c.u)}</i>`)}</span>${logo(p)}</span><span class="val"></span></span></a>`)}`);
   if (!P.length) $('#track').insertAdjacentHTML('beforeend', '<a class="run" href="#add" data-act="add" style="align-content:center"><span class="nm"><strong>Lane 1 is free</strong><small>Add the first project</small></span></a>');
 }
 function runTrack(t) {
@@ -94,18 +99,19 @@ function runTrack(t) {
   $('#track').classList.toggle('solid', !people);
   order.forEach((p, i) => {
     const el = $(`.run[data-id="${p.id}"]`), v = get(p); if (!el) return;
-    el.classList.toggle('tight', (el.querySelector('.go').offsetWidth - 128) * (v / max) / Math.max(1, Math.min(v, 40)) < 27);
+    el.classList.toggle('tight', (el.querySelector('.go').offsetWidth - 128) * (v / max) / Math.max(1, Math.min(v, 40)) < 27 && !p.sample);
     el.style.transform = `translateY(${Math.min(i, LANES) * lh}px)`;
     el.classList.toggle('off', i >= LANES || (!!t && !v));
     el.querySelector('.trail').style.setProperty('--f', v / max);
     el.querySelector('.val').textContent = n(v);
     el.setAttribute('aria-label', `${i + 1}. ${p.name}, ${n(v)} ${METRICS[t ? 'contributors' : metric].tab.toLowerCase()}`);
-    el.querySelectorAll('.avs i').forEach(a => a.classList.toggle('in', !t || +a.dataset.at <= t));
+    const room = p.sample ? Math.max(0, Math.floor((el.querySelector('.go').offsetWidth - 128) * (v / max) / 40)) : 99;   // thousands of people: show the top ones that fit
+    el.querySelectorAll('.avs i').forEach((a, k) => a.classList.toggle('in', k < room && (!t || p.sample || +a.dataset.at <= t)));
   });
 }
 function tabs() {
   put($('#metrics'), Object.entries(METRICS).map(([k, m]) => html`<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${m.tab}</button>`));
-  $('#note').textContent = NOTES[metric] + (S.config.samples ? ' Includes sample projects and members.' : '');
+  $('#note').textContent = NOTES[metric] + (S.config.samples ? ' These are well-known GitHub projects shown as examples, not projects of this Discord. Numbers from 22 December 2026.' : '');
 }
 function stopRace() { clearTimeout(racing); racing = 0; $('#track').classList.remove('racing'); $('#replay span').textContent = 'Replay 12 weeks'; }
 function race() {
@@ -136,25 +142,27 @@ function list() {
   const third = ['commits', 'forks', 'growth'].includes(F.sort) ? F.sort : 'stars', lab = { stars: 'stars', commits: 'commits', forks: 'forks', growth: 'new, 30 days' }[third];
   put(el, rows.length ? rows.map((p, i) => {
     const w = weeks(p), m = Math.max(1, ...w);
-    return html`<a class="row" data-id="${p.id}" href="#p-${p.slug}"><span class="rk">${i + 1}</span>${logo(p)}<span><strong>${p.name}</strong>${p.featured && html`<span class="need spot">Spotlight</span>`}${p.help && html`<span class="need">Needs help</span>`}<span class="tl">${p.tagline}</span></span>
-    <span class="stack">${p.crew.slice(0, 5).map(c => av(c.u, 's'))}${p.crew.length > 5 && html`<span class="more">+${p.crew.length - 5}</span>`}</span>
+    return html`<a class="row" data-id="${p.id}" href="#p-${p.slug}"><span class="rk">${i + 1}</span>${logo(p)}<span><strong>${p.name}</strong>${p.featured && html`<span class="need spot">Spotlight</span>`}${p.sample && html`<span class="eg">Example</span>`}${p.help && html`<span class="need">Needs help</span>`}<span class="tl">${p.tagline}</span></span>
+    <span class="stack">${p.crew.slice(0, 5).map(c => av(c.u, 's'))}${size(p) > 5 && html`<span class="more">+${n(size(p) - 5)}</span>`}</span>
     <span class="spark" aria-hidden="true"><div>${w.map(x => html`<i style="height:${x / m * 100}%"></i>`)}</div><small>12 weeks</small></span>
-    <span class="st"><b>${p.crew.length}</b><small>${p.crew.length === 1 ? 'person' : 'people'}</small></span><span class="st star"><b>${n(third === 'stars' ? p.stars : METRICS[third].get(p))}</b><small>${lab}</small></span></a>`;
+    <span class="st"><b>${n(size(p))}</b><small>${size(p) === 1 ? 'person' : 'people'}</small></span><span class="st star"><b>${n(third === 'stars' ? p.stars : METRICS[third].get(p))}</b><small>${lab}</small></span></a>`;
   }) : P.length ? html`<div class="empty"><strong>No project matches these filters.</strong><button class="btn" type="button" data-act="clear">Clear filters</button></div>`
      : html`<div class="empty"><strong>No projects yet. The first one takes lane 1.</strong><button class="btn" type="button" data-act="add">Add a project</button></div>`);
   if (!calm) $$('#list .row').forEach(r => { const d = old.get(r.dataset.id) - r.getBoundingClientRect().top; if (d) r.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 480, easing: 'cubic-bezier(.3,.9,.3,1)' }); });
 }
 
 /* ---- people + feed ---- */
-const recent = u => u.log.filter(e => e.at > Date.now() - 90 * DAY).length, nproj = u => new Set(u.log.map(e => e.p)).size;
+const recent = u => u.sample ? u.r90 : u.log.filter(e => e.at > Date.now() - 90 * DAY).length, nproj = u => u.on.length, did = u => s(recent(u), u.sample ? 'commit' : 'contribution');
 function people() {
   const top = [...U.values()].filter(recent).sort((a, b) => recent(b) - recent(a) || nproj(b) - nproj(a) || a.name.localeCompare(b.name));
+  $('#people h2').textContent = S.config.samples ? 'Most active contributors' : 'Most active members';
+  $('#people .lead').textContent = S.config.samples ? 'Last 90 days. Commits for the example projects.' : 'Counted over the last 90 days.';
   const pod = [1, 0, 2].filter(i => top[i]);
-  put($('#podium'), top.length ? pod.map(i => { const u = top[i]; return html`<a href="#u-${u.username}">${av(u, i ? 'l' : 'xl')}<strong>${u.name}</strong><span class="step" style="--s:${[230, 180, 145][i]}px">${i + 1}<small>${s(recent(u), 'contribution')}</small></span></a>`; }) : html`<p style="grid-column:1/-1;padding-bottom:48px">The podium is empty. Log a contribution to take the top step.</p>`);
-  put($('#runners'), top.slice(3, 10).map((u, i) => html`<li><a href="#u-${u.username}"><span class="rk">${i + 4}</span>${av(u)}<span><strong>${u.name}</strong><small>${u.role || s(nproj(u), 'project')}</small></span><span class="num" style="font-size:24px" aria-label="${s(recent(u), 'contribution')}">${recent(u)}</span></a></li>`));
+  put($('#podium'), top.length ? pod.map(i => { const u = top[i]; return html`<a href="#u-${u.username}">${av(u, i ? 'l' : 'xl')}<strong>${u.name}</strong><span class="step" style="--s:${[230, 180, 145][i]}px">${i + 1}<small>${did(u)}</small></span></a>`; }) : html`<p style="grid-column:1/-1;padding-bottom:48px">The podium is empty. Log a contribution to take the top step.</p>`);
+  put($('#runners'), top.slice(3, 10).map((u, i) => html`<li><a href="#u-${u.username}"><span class="rk">${i + 4}</span>${av(u)}<span><strong>${u.name}</strong><small>${u.role || u.on.map(o => o.p.name).join(', ')}</small></span><span class="num" style="font-size:24px" aria-label="${did(u)}">${n(recent(u))}</span></a></li>`));
 }
 function feed() {
-  const all = P.flatMap(p => p.log).sort((a, b) => b.at - a.at).slice(0, 7);
+  const all = P.flatMap(p => p.sample ? p.log.slice(-1) : p.log).sort((a, b) => b.at - a.at).slice(0, 7);
   put($('#feed'), all.length ? all.map(e => html`<li>${av(e.u)}<div><a href="#u-${e.u.username}">${e.u.name}</a> on <a href="#p-${e.p.slug}">${e.p.name}</a> <time>${ago(e.at)}</time><p>${e.note}</p></div></li>`) : html`<li style="display:block">Nothing logged yet.</li>`);
 }
 function account() {
@@ -172,27 +180,27 @@ function projectSheet(p, fresh) {
   const shot = link(p.image) || (gh && !window.DEMO_API && `https://opengraph.githubassets.com/1/${p.repo}`);
   const mine = S.me && (p.owner_id === S.me || isAdmin());
   return html`${X}<div class="cover" style="--c:${p.color}"><div class="top2">${logo(p)}<h2>${p.name}</h2></div><p>${p.tagline}</p>
-  <div class="btns"><button class="btn" type="button" data-act="contribute" data-slug="${p.slug}">Contribute</button>${gh && html`<a class="btn line" href="${gh}" target="_blank" rel="noopener">GitHub</a>`}${link(p.site) && html`<a class="btn line" href="${p.site}" target="_blank" rel="noopener nofollow">Open the project</a>`}<button class="btn line" type="button" data-act="share">Copy link</button></div></div>
-  <div class="body">${p.sample && html`<p class="smp">This is a sample project. It disappears when an admin turns sample data off.</p>`}<div class="stats">${stat(p.rank, 'rank')}${stat(p.crew.length, p.crew.length === 1 ? 'contributor' : 'contributors')}${stat(n(p.stars), 'stars')}${stat(n(p.forks), 'forks')}${stat(n(p.commits30), 'commits, 30 days')}</div>
+  <div class="btns">${!p.sample && html`<button class="btn" type="button" data-act="contribute" data-slug="${p.slug}">Contribute</button>`}${gh && html`<a class="btn ${!p.sample && 'line'}" href="${gh}" target="_blank" rel="noopener">${GH} Go to GitHub</a>`}${link(p.site) && html`<a class="btn line" href="${p.site}" target="_blank" rel="noopener nofollow">Open website</a>`}</div></div>
+  <div class="body">${p.sample && html`<p class="smp">This is a real GitHub project shown as an example. It is not a project of this Discord.</p>`}<div class="stats">${stat(p.rank, 'rank')}${stat(n(size(p)), size(p) === 1 ? 'contributor' : 'contributors')}${stat(n(p.stars), 'stars')}${stat(n(p.forks), 'forks')}${stat(n(p.commits30), 'commits, 30 days')}</div>
   ${p.help && html`<div class="helpbox"><h3>Help wanted</h3><p class="pre">${p.help}</p></div>`}
   ${shot && html`<img class="shot" src="${shot}" alt="Preview of ${p.name}" onerror="this.remove()">`}
   <div><h3>About</h3><p class="pre">${p.about || p.tagline}</p></div>
   ${tags(p.stack).length > 0 && html`<div><h3>Built with</h3><div class="tags">${tags(p.stack).map(t => html`<span>${t}</span>`)}</div></div>`}
-  <div><h3>Contributors over 12 weeks</h3><div class="grow">${w.map((x, i) => html`<div>${x || ''}<i style="--i:${i};height:${x / m * 82}%"></i></div>`)}</div><div class="ends"><span>11 weeks ago</span><span>Today</span></div></div>
-  <div><h3>Who is on it</h3><div class="crew">${[...p.crew].sort((a, b) => b.n - a.n || a.at - b.at).map(c => html`<a href="#u-${c.u.username}" class="${fresh && c.u.id === S.me && 'new'}">${av(c.u)}<span><strong>${c.u.name}</strong><small>${c.u.id === p.owner_id ? 'Owner' : c.u.role || [...c.kinds].map(k => KINDS[k]).join(', ')}</small><small>${s(c.n, 'contribution')}, last ${ago(c.last)}</small></span></a>`)}</div></div>
-  ${p.gh && html`<div><h3>On GitHub</h3>${p.gh.top.length > 0 && html`<div class="ghp">${p.gh.top.map(g => html`<a href="https://github.com/${g.login}" target="_blank" rel="noopener" title="${g.login}, ${s(g.n, 'commit')}">${av({ id: g.n, name: g.login, avatar: g.avatar })}<span>${g.login}</span></a>`)}</div>`}<p class="meta2">${[p.gh.people != null && `${p.gh.people >= 100 ? '100+' : p.gh.people} ${p.gh.people === 1 ? 'person has' : 'people have'} committed code.`, `${s(p.gh.issues, 'open issue')}.`, p.gh.pushed && `Last push ${ago(+new Date(p.gh.pushed))}.`, p.synced_at && `Checked ${since(p.synced_at)}.`].filter(Boolean).join(' ')}</p></div>`}
-  <div><h3>Contribution log</h3><ul class="log">${[...p.log].reverse().slice(0, 30).map(e => entry(e, 1))}</ul></div>
-  <p style="color:var(--dim)">${p.category} project${owner ? `, started by ${owner.name}` : ''} ${ago(+new Date(p.created_at))}.</p>
+  <div><h3>Contributors over 12 weeks</h3><div class="grow ${m > 999 && 'big'}">${w.map((x, i) => html`<div>${x > 0 && html`<b>${n(x)}</b>`}<i style="--i:${i};height:${x / m * 82}%"></i></div>`)}</div><div class="ends"><span>11 weeks ago</span><span>Today</span></div></div>
+  <div><h3>${p.sample ? 'Some of the people behind it' : 'Who is on it'}</h3><div class="crew">${[...p.crew].sort((a, b) => b.n - a.n || a.at - b.at).map(c => html`<a href="#u-${c.u.username}" class="${fresh && c.u.id === S.me && 'new'}">${av(c.u)}<span><strong>${c.u.name}</strong><small>${p.sample ? '@' + c.u.github : c.u.id === p.owner_id ? 'Owner' : c.u.role || [...c.kinds].map(k => KINDS[k]).join(', ')}</small><small>${s(c.n, unit(p))}, last ${ago(c.last)}</small></span></a>`)}</div></div>
+  ${p.gh && html`<div><h3>On GitHub</h3>${p.gh.top.length > 0 && html`<div class="ghp">${p.gh.top.map(g => html`<a href="https://github.com/${g.login}" target="_blank" rel="noopener" title="${g.login}, ${s(g.n, 'commit')}">${av({ id: g.n, name: g.login, avatar: g.avatar })}<span>${g.login}</span></a>`)}</div>`}<p class="meta2">${[p.gh.people != null && `${p.gh.people >= 100 ? '100+' : p.gh.people} ${p.gh.people === 1 ? 'person has' : 'people have'} committed code.`, `${s(p.gh.issues, 'open issue')} and pull requests.`, p.gh.pushed && `Last push ${ago(+new Date(p.gh.pushed))}.`, p.synced_at && `Checked ${since(p.synced_at)}.`].filter(Boolean).join(' ')}</p></div>`}
+  <div><h3>${p.sample ? 'Latest commits' : 'Contribution log'}</h3><ul class="log">${[...p.log].reverse().slice(0, 30).map(e => entry(e, 1))}</ul></div>
+  <p style="color:var(--dim)">${p.category} project${p.by ? ` by ${p.by}, created` : owner ? `, started by ${owner.name}` : ''} ${ago(+new Date(p.created_at))}.</p>
   ${mine && html`<div class="owner"><button class="btn" type="button" data-act="edit" data-slug="${p.slug}">Edit project</button><button class="btn line" type="button" data-act="delete" data-slug="${p.slug}">Delete project</button></div>`}</div>`;
 }
 function userSheet(u) {
-  const ps = [...new Set(u.log.map(e => e.p))].map(p => ({ p, n: u.log.filter(e => e.p === p).length })).sort((a, b) => b.n - a.n);
-  return html`${X}<div class="cover" style="--c:${COLORS[Math.abs(u.id) * 7 % 10]}"><div class="top2">${av(u, 'xl')}<div><h2>${u.name}</h2><span>@${u.username}</span></div></div><p>${u.role}</p>
+  const ps = [...u.on].sort((a, b) => b.n - a.n), all = ps.reduce((a, o) => a + o.n, 0);
+  return html`${X}<div class="cover" style="--c:${COLORS[Math.abs(u.id) * 7 % 10]}"><div class="top2">${av(u, 'xl')}<div><h2>${u.name}</h2><span>@${u.username}</span></div></div><p>${u.sample ? 'Open source contributor on GitHub, not a member of this Discord.' : u.role}</p>
   <div class="btns">${u.github && html`<a class="btn" href="https://github.com/${u.github}" target="_blank" rel="noopener">GitHub</a>`}${u.id === S.me && html`<button class="btn" type="button" data-act="profile">Edit profile</button><button class="btn line" type="button" data-act="signout">Sign out</button>`}</div></div>
-  <div class="body"><div class="stats">${stat(ps.length, ps.length === 1 ? 'project' : 'projects')}${stat(u.log.length, u.log.length === 1 ? 'contribution' : 'contributions')}${stat(u.log.filter(e => e.confirmed).length, 'confirmed')}${stat(P.filter(p => p.owner_id === u.id).length, 'started')}</div>
+  <div class="body"><div class="stats">${stat(ps.length, ps.length === 1 ? 'project' : 'projects')}${u.sample ? html`${stat(n(all), 'commits')}${stat(n(u.r90), 'commits, 90 days')}` : html`${stat(u.log.length, u.log.length === 1 ? 'contribution' : 'contributions')}${stat(u.log.filter(e => e.confirmed).length, 'confirmed')}${stat(P.filter(p => p.owner_id === u.id).length, 'started')}`}</div>
   ${u.bio && html`<div><h3>About</h3><p class="pre">${u.bio}</p></div>`}${tags(u.skills).length > 0 && html`<div><h3>Good at</h3><div class="tags">${tags(u.skills).map(t => html`<span>${t}</span>`)}</div></div>`}
-  <div><h3>Projects</h3>${ps.length ? html`<div class="crew">${ps.map(({ p, n }) => html`<a href="#p-${p.slug}">${logo(p)}<span><strong>${p.name}</strong><small>${p.owner_id === u.id ? 'Owner, ' : ''}${s(n, 'contribution')}</small></span></a>`)}</div>` : html`<p>Not on a project yet.</p>`}</div>
-  ${u.log.length > 0 && html`<div><h3>Contribution log</h3><ul class="log">${[...u.log].reverse().slice(0, 20).map(e => entry(e))}</ul></div>`}</div>`;
+  <div><h3>Projects</h3>${ps.length ? html`<div class="crew">${ps.map(({ p, n }) => html`<a href="#p-${p.slug}">${logo(p)}<span><strong>${p.name}</strong><small>${p.owner_id === u.id ? 'Owner, ' : ''}${s(n, unit(p))}</small></span></a>`)}</div>` : html`<p>Not on a project yet.</p>`}</div>
+  ${u.log.length > 0 && html`<div><h3>${u.sample ? 'Latest commits' : 'Contribution log'}</h3><ul class="log">${[...u.log].reverse().slice(0, 20).map(e => entry(e))}</ul></div>`}</div>`;
 }
 const current = () => { if (location.hash === '#admin') return { admin: 1 }; const m = /^#([pu])-(.+)$/.exec(location.hash); if (!m) return null; return m[1] === 'p' ? { p: P.find(p => p.slug === m[2]) } : { u: [...U.values()].find(u => u.username === m[2]) }; };
 function route(fresh) {
@@ -286,11 +294,11 @@ function adminSheet() {
   const bad = A.projects.filter(p => p.sync_error), tabs = { overview: 'Overview', projects: `Projects ${A.projects.length}`, members: `Members ${A.users.length}`, review: `To confirm ${A.waiting.length}` };
   const find = html`<input id="a-q" type="search" value="${aq}" placeholder="Find by name" aria-label="Find by name">`, none = t => html`<div class="empty">${t}</div>`;
   return html`${X}<div class="adm"><h2>Admin</h2><div class="chips" role="group" aria-label="Section">${Object.entries(tabs).map(([k, l]) => html`<button type="button" data-act="atab" data-tab="${k}" aria-pressed="${k === atab}">${l}</button>`)}</div>
-  ${atab === 'overview' && html`<div class="togs">${toggle('samples', 'Show sample data', 'Fake projects and members that fill the page. Turning this off never touches real data.')}${toggle('signups', 'Allow new accounts', 'Turn off to stop new people from registering. Members can still sign in.')}${toggle('review', 'Check new projects first', 'New projects stay hidden until an admin shows them.')}</div>
+  ${atab === 'overview' && html`<div class="togs">${toggle('samples', 'Show sample data', 'Well-known GitHub projects that fill the page as examples. Turning this off never touches your own data.')}${toggle('signups', 'Allow new accounts', 'Turn off to stop new people from registering. Members can still sign in.')}${toggle('review', 'Check new projects first', 'New projects stay hidden until an admin shows them.')}</div>
   <div><h3>Announcement</h3><p class="meta2">A yellow strip at the top of the site. Leave it empty to remove it.</p><div class="withbtn"><input id="a-notice" maxlength="160" value="${A.settings.notice}" placeholder="Hack night this Friday at 20:00" aria-label="Announcement"><button class="btn" type="button" data-act="notice">Save</button></div></div>
   <div><h3>GitHub</h3><p>${`Every repository is checked again after ${A.github.minutes / 60} ${A.github.minutes === 60 ? 'hour' : 'hours'} when someone is on the site, and at least once a day.`}</p>${!A.github.token && html`<p class="helpbox">No GitHub token is set, so GitHub allows only 60 requests an hour. Add GITHUB_TOKEN on the server to check every hour.</p>`}${bad.length ? html`<p class="err">${s(bad.length, 'project')} could not be checked: ${bad.map(p => p.name).join(', ')}.</p>` : A.projects.some(p => p.repo) && html`<p class="ok">All repositories answered.</p>`}</div>
   <div><h3>Admin history</h3>${A.log.length ? html`<ul class="log">${A.log.map(l => html`<li><span>${l.what}</span><span class="meta">${l.who}<span>${since(l.at)}</span></span></li>`)}</ul>` : html`<p class="meta2">Nothing yet.</p>`}</div>`}
-  ${atab === 'projects' && html`${find}<div class="alist">${A.projects.length ? A.projects.map(p => html`<div class="arow" data-find="${p.name.toLowerCase()}"><div><b>${p.name}</b>${p.hidden && html`<span class="need">Hidden</span>`}${p.featured && html`<span class="need">Spotlight</span>`}<small>${p.repo ? `${p.repo}, ${p.sync_error ? SYNC[p.sync_error] : p.synced_at ? 'checked ' + since(p.synced_at) : 'not checked yet'}` : 'No GitHub repository'}</small></div><div class="abtns">${abtn('proj', p.slug, p.hidden ? 'Show' : 'Hide', { key: 'hidden', v: !p.hidden })}${abtn('proj', p.slug, p.featured ? 'End spotlight' : 'Spotlight', { key: 'featured', v: !p.featured })}${p.repo && abtn('resync', p.slug, 'Check GitHub')}${abtn('adelete', p.slug, 'Delete')}</div></div>`) : none('No real projects yet. Sample projects are not listed here.')}</div>`}
+  ${atab === 'projects' && html`${find}<div class="alist">${A.projects.length ? A.projects.map(p => html`<div class="arow" data-find="${p.name.toLowerCase()}"><div><b>${p.name}</b>${p.hidden && html`<span class="need">Hidden</span>`}${p.featured && html`<span class="need">Spotlight</span>`}<small>${p.repo ? `${p.repo}, ${p.sync_error ? SYNC[p.sync_error] : p.synced_at ? 'checked ' + since(p.synced_at) : 'not checked yet'}` : 'No GitHub repository'}</small></div><div class="abtns">${abtn('proj', p.slug, p.hidden ? 'Show' : 'Hide', { key: 'hidden', v: !p.hidden })}${abtn('proj', p.slug, p.featured ? 'End spotlight' : 'Spotlight', { key: 'featured', v: !p.featured })}${p.repo && abtn('resync', p.slug, 'Check GitHub')}${abtn('adelete', p.slug, 'Delete')}</div></div>`) : none('No real projects yet. Example projects are not listed here.')}</div>`}
   ${atab === 'members' && html`${find}<div class="alist">${A.users.map(u => html`<div class="arow" data-find="${(u.name + ' ' + u.username).toLowerCase()}"><div><b>${u.name}</b>${u.owner ? html`<span class="need">Owner</span>` : u.is_admin && html`<span class="need">Admin</span>`}${u.banned && html`<span class="need">Blocked</span>`}<small>@${u.username}, ${s(u.n, 'contribution')}, joined ${ago(+new Date(u.created_at))}</small></div><div class="abtns">${u.id !== S.me && !u.owner && (A.owner || !u.is_admin) && html`${A.owner && !u.banned && abtn('user', u.id, u.is_admin ? 'Remove admin' : 'Make admin', { key: 'admin', v: !u.is_admin, ask: u.is_admin ? '' : 'Click again to confirm' })}${u.has_pass && abtn('reset', u.id, 'Reset password')}${abtn('user', u.id, u.banned ? 'Unblock' : 'Block', { key: 'banned', v: !u.banned, ask: u.banned ? '' : 'Click again to block' })}`}</div></div>`)}</div>`}
   ${atab === 'review' && html`<p class="meta2">These already count in the ranking. Confirm the real ones and remove spam.</p><div class="alist">${A.waiting.length ? A.waiting.map(c => html`<div class="arow"><div><b>${c.note}</b><small>${c.person} on ${c.project}, ${KINDS[c.kind]}, ${ago(+new Date(c.at))}${link(c.url) && html` <a href="${c.url}" target="_blank" rel="noopener nofollow">See the work</a>`}</small></div><div class="abtns">${abtn('aconfirm', c.id, 'Confirm')}${abtn('aremove', c.id, 'Remove')}</div></div>`) : none('Nothing to confirm.')}</div>`}</div>`;
 }
@@ -302,7 +310,7 @@ const ACT = {
   close: b => b.closest('dialog').close(), signin: () => signin(null, false), add: () => need(() => projectForm()),
   me: () => { location.hash = 'u-' + U.get(S.me).username; }, profile: profileForm,
   signout: async () => { await save('logout', 'POST', {}); $('#sheet').close(); toast('Signed out'); },
-  contribute: b => { const p = P.find(p => p.slug === b.dataset.slug); if (p.sample && !window.DEMO_API) return toast('This is a sample project. Pick a real one, or add your own.'); need(() => contributeForm(p)); },
+  contribute: b => { const p = P.find(p => p.slug === b.dataset.slug); if (p.sample) return toast('This is an example project. Pick a member\'s project, or add your own.'); need(() => contributeForm(p)); },
   admin: () => { A = null; location.hash = 'admin'; },
   atab: b => { atab = b.dataset.tab; aq = ''; put($('#sheet'), adminSheet()); $('#sheet').scrollTop = 0; $(`#sheet [data-tab=${atab}]`).focus(); },
   set: b => tell('admin/settings', 'PUT', { [b.dataset.key]: b.getAttribute('aria-checked') !== 'true' }, 'Saved'),
@@ -318,7 +326,6 @@ const ACT = {
   delete: async b => { if (!sure(b)) return; await save('projects/' + b.dataset.slug, 'DELETE'); $('#sheet').close(); toast('Project deleted'); },
   confirm: async b => { await save(`contributions/${b.dataset.id}/confirm`, 'POST', {}); toast('Confirmed'); },
   unlog: async b => { if (!sure(b)) return; await save('contributions/' + b.dataset.id, 'DELETE'); toast('Contribution removed'); },
-  share: async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('Copy the address from your browser bar'); } },
   clear: () => { Object.assign(F, { q: '', cat: 'All', open: false }); $('#q').value = ''; $('#open').checked = false; list(); },
 };
 document.addEventListener('click', async e => {

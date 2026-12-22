@@ -17,7 +17,7 @@ Open http://localhost:3000. Data is kept in the `.data` folder, so no database s
 2. In the Vercel project, open Storage and add a Postgres database (Neon works). It sets `DATABASE_URL` for you.
 3. Redeploy. Tables are created on the first visit.
 
-The site starts with sample projects so it is not empty. Turn them off in Admin, Overview, "Show sample data". They are never stored in the database.
+The site starts with well-known GitHub projects as examples, saved on 22 December 2026 in `public/sample.js`. Turn them off in Admin, Overview, "Show sample data". They are never stored in the database.
 
 ## Discord sign-in (recommended)
 
