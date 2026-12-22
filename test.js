@@ -14,6 +14,7 @@ const client = () => { const jar = {}; return async (m, p, b, h = {}) => { const
 await (await import('./lib/db.js')).q(`insert into users(username,name) values('first','First')`);
 const ann = client(), bob = client(), anon = client(), boss = client(); let r;
 r = await anon('GET', 'state'); assert.equal(r.s, 200); assert.equal(r.d.me, null);
+assert.equal((await anon('GET', 'index?__path=state')).s, 200); assert.equal((await anon('POST', 'index?__path=projects', { name: 'x' })).s, 401);
 assert.equal((await anon('POST', 'projects', { name: 'x', tagline: 'y' })).s, 401);
 assert.equal((await ann('POST', 'signup', { username: 'ann', password: 'short' })).s, 400);
 r = await ann('POST', 'signup', { username: 'Ann', name: 'Ann', password: 'long enough' }); assert.equal(r.s, 200); assert.ok(r.d.me); assert.ok(!JSON.stringify(r.d).includes('pass'));

@@ -13,7 +13,7 @@ Open http://localhost:3000. Data is kept in the `.data` folder, so no database s
 
 ## Put it online (Vercel)
 
-1. Push this folder to a GitHub repository and import it in Vercel. Choose "Other" as the framework.
+1. Push this folder to a GitHub repository and import it in Vercel. The settings in `vercel.json` are used automatically.
 2. In the Vercel project, open Storage and add a Postgres database (Neon works). It sets `DATABASE_URL` for you.
 3. Redeploy. Tables are created on the first visit.
 

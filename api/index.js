@@ -275,7 +275,8 @@ async function body(req) {
 export default async function handler(req, res) {
   res.setHeader('cache-control', 'no-store');
   try {
-    const u = new URL(req.url, 'http://x'), parts = u.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    const u = new URL(req.url, 'http://x'), parts = (/^\/api\/index\/?$/.test(u.pathname) ? u.searchParams.get('__path') || '' : u.pathname.replace(/^\/api\/?/, '')) // Vercel may hand over the rewritten address
+      .split('/').filter(Boolean).map(decodeURIComponent);
     if (req.method !== 'GET' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) fail(403, 'Request came from another site.');
     const d = await route(req, res, req.method, parts, u.searchParams, await body(req));
     if (!res.writableEnded) { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(d)); }
@@ -283,6 +284,6 @@ export default async function handler(req, res) {
     if (!(e instanceof Fail)) console.error(e);
     if (res.writableEnded) return;
     res.statusCode = e.status || 500; res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ error: e instanceof Fail ? e.message : 'The server had a problem. Try again in a minute.' }));
+    res.end(JSON.stringify({ error: e instanceof Fail ? e.message : e.code === 'NO_DATABASE' ? 'The site is online, but its database is not connected yet. Add a Postgres database in Vercel, then redeploy.' : 'The server had a problem. Try again in a minute.' }));
   }
 }
