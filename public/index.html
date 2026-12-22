@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TrustMDV</title>
+<meta name="claude:search" content="A community project leaderboard styled as a blue running track. Projects race in lanes, ranked by contributors, stars, commits or forks, and each bar is made of the people who helped. Visitors browse projects and members, filter by category, and sign in to add a project or log a contribution. A tiny Moroccan cyclist rides on top of the headline and an Arabic proverb, following the cursor. Similar to TrustMRR or a GitHub trending page.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="The projects our Discord is building, ranked by the people who help.">
+<meta property="og:title" content="TrustMDV">
+<meta property="og:description" content="The projects our Discord is building, ranked by the people who help.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d5be0'/%3E%3Cpath d='M6 9h20M6 16h13M6 23h8' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rakkas&family=Hanken+Grotesk:wght@400;500;600;700&family=Saira:wdth,wght@75,700;75,800;100,700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<p id="notice" hidden></p>
+<header class="top">
+  <a class="brand" href="#home"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 8h26M3 16h17M3 24h10"/></svg>TrustMDV</a>
+  <nav aria-label="Main"><a href="#projects">Projects</a><a href="#people">People</a><a href="#activity">Activity</a></nav>
+  <div class="acts" id="account"></div>
+</header>
+
+<main>
+  <section class="hero" id="home">
+    <div class="wrap head">
+      <h1 data-ride>The projects our Discord is building, ranked by who helps</h1>
+      <div class="side"><p class="quote" lang="ar" dir="rtl" data-ride>قطرةً قطرة، كي عمار لواد.</p><p>Every face in a lane is a member who contributed. Open a project to see what it needs, then join in.</p></div>
+    </div>
+    <div class="wrap bar">
+      <div class="tabs" id="metrics" role="group" aria-label="Rank projects by"></div>
+      <button class="replay" id="replay" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5v13l11-6.5z"/></svg><span>Replay 12 weeks</span></button>
+    </div>
+    <div class="track" id="track" aria-label="Top projects"></div>
+    <p class="wrap note" id="note"></p>
+  </section>
+
+  <section class="wrap sec" id="projects">
+    <div class="sechead"><h2>All projects</h2><p id="count" role="status">Loading…</p></div>
+    <div class="tools">
+      <label class="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg><input id="q" type="search" placeholder="Search name, tech or member" aria-label="Search projects"></label>
+      <label class="sel">Sort by <select id="sort"></select></label>
+      <label class="tick"><input type="checkbox" id="open"><span>Needs help now</span></label>
+    </div>
+    <div class="chips" id="cats" role="group" aria-label="Category"></div>
+    <div class="list" id="list"></div>
+  </section>
+
+  <section class="people" id="people">
+    <div class="wrap two">
+      <div><h2>Most active members</h2><p class="lead">Counted over the last 90 days.</p><div class="podium" id="podium"></div></div>
+      <ol class="runners" id="runners" start="4"></ol>
+    </div>
+  </section>
+
+  <section class="wrap sec split" id="activity">
+    <div><h2>Latest contributions</h2><ul class="feed" id="feed"></ul></div>
+    <div class="how">
+      <h2>How to join a project</h2>
+      <ol>
+        <li><b>Pick a project</b>Turn on “Needs help now” to see which ones are asking for people.</li>
+        <li><b>Do one useful thing</b>Code, design, docs, testing and ideas all count.</li>
+        <li><b>Log it</b>Add one sentence and a link. Your face joins the lane right away.</li>
+      </ol>
+      <button class="btn big" data-act="add" type="button">Add your project</button>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap"><b>TrustMDV</b><span>Stars, forks and commits come from GitHub. Contributors come from what members log here.</span></div></footer>
+
+<dialog id="sheet" class="sheet" aria-label="Details"></dialog>
+<dialog id="modal" class="modal" aria-label="Form"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="sample.js"></script>
+<!--data-->
+<script src="app.js"></script>
+<script src="rider.js"></script>
+</body>
+</html>
