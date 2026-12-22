@@ -52,6 +52,10 @@ const inList = (v, id) => !!id && (v || '').split(',').map(x => x.trim().toLower
 // Owners come from the settings on the server and cannot be blocked. Owners can make other members admins in the panel.
 const isOwner = me => !!me && (inList(env.ADMIN_DISCORD_IDS, me.discord_id) || inList(env.ADMIN_USERNAMES, me.username) || (LOCAL && me.id === 1));
 const isAdmin = me => !!me && (isOwner(me) || me.is_admin);
+// TEMPORARY, for testing: every signed-in member may open the panel and use the switches that can be undone.
+// They cannot delete, block, reset passwords or choose admins. Ends by itself on this date, or when an admin turns it off.
+const OPEN_ADMIN_UNTIL = '2026-12-29T00:00:00Z';
+const panelOpen = set => set.openAdmin && Date.now() < Date.parse(OPEN_ADMIN_UNTIL);
 
 /* ---- shared reads + sync ---- */
 async function state(me) {
@@ -60,7 +64,7 @@ async function state(me) {
     q('select id,slug,name,tagline,about,category,stack,help,repo,site,image,owner_id,stars,forks,commits30,gh,synced_at,featured,created_at from projects where not hidden'),
     q('select id,username,name,avatar,role,bio,skills,github from users where not banned'),
     q('select c.id,c.project_id,c.user_id,c.kind,c.note,c.url,c.confirmed,c.at from contributions c join projects p on p.id=c.project_id join users u on u.id=c.user_id where not p.hidden and not u.banned')]);
-  return { me: me?.id ?? null, admin: isAdmin(me), config: { discord: discordOn(), discordOnly: discordOnly(), samples: set.samples, signups: set.signups, notice: set.notice }, projects, users, contributions };
+  return { me: me?.id ?? null, admin: isAdmin(me) || (!!me && panelOpen(set)), full: isAdmin(me), config: { openAdmin: panelOpen(set), discord: discordOn(), discordOnly: discordOnly(), samples: set.samples, signups: set.signups, notice: set.notice }, projects, users, contributions };
 }
 /* GitHub refresh. tried_at claims a row, so many visitors at once cause one request, not many. */
 const FRESH_MINUTES = () => env.GITHUB_TOKEN ? 60 : 360; // without a token GitHub allows only 60 requests an hour
@@ -76,7 +80,7 @@ async function syncStale(max) {
 }
 
 /* ---- settings ---- */
-const DEFAULTS = { samples: true, signups: true, review: false, notice: '' };
+const DEFAULTS = { samples: true, signups: true, review: false, notice: '', openAdmin: true };
 async function settings() {
   const o = { ...DEFAULTS };
   for (const r of await q('select key,value from settings')) if (r.key in o) o[r.key] = JSON.parse(r.value);
@@ -134,18 +138,20 @@ async function panel(me) {
     q(`select u.id,u.username,u.name,u.avatar,u.is_admin,u.banned,u.discord_id,u.pass is not null as has_pass,u.created_at,(select count(*)::int from contributions c where c.user_id=u.id) n from users u order by u.created_at desc`),
     q(`select c.id,c.note,c.kind,c.url,c.at,p.name project,u.name person from contributions c join projects p on p.id=c.project_id join users u on u.id=c.user_id where not c.confirmed order by c.at desc limit 60`),
     q('select who,what,at from admin_log order by id desc limit 15')]);
-  return { settings: set, owner: isOwner(me), github: { token: !!env.GITHUB_TOKEN, minutes: FRESH_MINUTES() }, projects,
+  return { settings: set, owner: isOwner(me), full: isAdmin(me), open: panelOpen(set), openUntil: OPEN_ADMIN_UNTIL, github: { token: !!env.GITHUB_TOKEN, minutes: FRESH_MINUTES() }, projects,
     users: users.map(({ discord_id, ...u }) => ({ ...u, owner: isOwner({ ...u, discord_id }) })), waiting, log };
 }
 async function admin(me, m, what, id, act, b) {
-  if (!isAdmin(me)) fail(403, 'Admins only.');
+  const full = isAdmin(me);
+  if (!full && !panelOpen(await settings())) fail(403, 'Admins only.');
+  if (!full && (what === 'users' || 'openAdmin' in b)) fail(403, 'Only a real admin can do this. The panel is open for testing.');
   if (m === 'GET' && !what) return panel(me);
   if (m !== 'PUT' && m !== 'POST') fail(404, 'Not found.');
   if (what === 'settings') {
     for (const k of Object.keys(DEFAULTS)) if (k in b) {
       const v = typeof DEFAULTS[k] === 'boolean' ? b[k] === true : text(b[k], 160);
       await q('insert into settings values($1,$2) on conflict(key) do update set value=excluded.value', [k, JSON.stringify(v)]);
-      await note(me, { samples: v ? 'Turned sample data on' : 'Turned sample data off', signups: v ? 'Opened new accounts' : 'Closed new accounts', review: v ? 'Turned project review on' : 'Turned project review off', notice: v ? 'Changed the announcement' : 'Removed the announcement' }[k]);
+      await note(me, { samples: v ? 'Turned sample data on' : 'Turned sample data off', signups: v ? 'Opened new accounts' : 'Closed new accounts', review: v ? 'Turned project review on' : 'Turned project review off', notice: v ? 'Changed the announcement' : 'Removed the announcement', openAdmin: v ? 'Opened the admin panel for testing' : 'Closed the admin panel to members' }[k]);
     }
     return panel(me);
   }

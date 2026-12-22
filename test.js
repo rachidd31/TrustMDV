@@ -45,7 +45,12 @@ assert.equal((await ann('POST', 'login', { username: 'ann', password: 'long enou
 r = await boss('DELETE', 'projects/tool'); assert.deepEqual([r.d.projects.length, r.d.contributions.length], [0, 0]);
 // admin panel
 await ann('POST', 'projects', { name: 'Live', tagline: 'x', repo: 'a/tool' }); await bob('POST', 'projects/live/contributions', { note: 'Spam' });
-assert.equal((await bob('GET', 'admin')).s, 403); assert.equal((await anon('GET', 'admin')).s, 401);
+// open for testing: members get the switches, nothing destructive
+assert.equal((await anon('GET', 'admin')).s, 401); r = await bob('GET', 'admin'); assert.deepEqual([r.s, r.d.full, r.d.owner], [200, false, false]);
+assert.equal((await bob('PUT', 'admin/settings', { notice: 'x' })).s, 200); assert.equal((await bob('PUT', 'admin/settings', { openAdmin: true })).s, 403);
+{ const uid = r.d.users.find(u => u.username === 'ann').id; for (const [m, p, b] of [['POST', `admin/users/${uid}/reset`, {}], ['PUT', 'admin/users/' + uid, { banned: true }], ['PUT', 'admin/users/' + uid, { admin: true }], ['DELETE', 'projects/live']]) assert.equal((await bob(m, p, b)).s, 403); }
+assert.equal((await boss('PUT', 'admin/settings', { openAdmin: false, notice: '' })).s, 200); assert.equal((await bob('GET', 'state')).d.admin, false);
+assert.equal((await bob('GET', 'admin')).s, 403);
 assert.equal((await bob('PUT', 'admin/settings', { samples: false })).s, 403);
 assert.equal((await anon('GET', 'state')).d.config.samples, true);
 r = await boss('PUT', 'admin/settings', { samples: false, review: true, notice: 'Hi' }); assert.deepEqual([r.d.settings.samples, r.d.settings.review, r.d.log.length > 2], [false, true, true]);

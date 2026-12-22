@@ -49,6 +49,8 @@ A contribution counts immediately. The project owner can confirm it or remove it
 
 Create your account first, then set `ADMIN_USERNAMES` (or `ADMIN_DISCORD_IDS`) to it and redeploy. An Admin button appears when you sign in. On your own computer, the first account is the owner.
 
+For testing, every signed-in member can open the panel until 29 December 2026 (`OPEN_ADMIN_UNTIL` in `api/index.js`), without the actions that delete, block or reset. An admin can close it earlier in the panel.
+
 Owners can make other members admins. Admins can switch sample data, sign-ups and project review, post an announcement, hide, spotlight or delete projects, block members, reset passwords, and confirm or remove contributions.
 
 ## Files

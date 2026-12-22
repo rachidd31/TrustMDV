@@ -41,8 +41,10 @@ const api = window.DEMO_API || (async (method, path, body) => {
   return d;
 });
 
-const rank = (list, get) => [...list].sort((a, b) => get(b) - get(a) || METRICS.contributors.get(b) - METRICS.contributors.get(a) || (b.stars ?? 0) - (a.stars ?? 0) || a.name.localeCompare(b.name));
+// our own projects always come before the examples
+const rank = (list, get) => [...list].sort((a, b) => !!a.sample - !!b.sample || get(b) - get(a) || METRICS.contributors.get(b) - METRICS.contributors.get(a) || (b.stars ?? 0) - (a.stars ?? 0) || a.name.localeCompare(b.name));
 // example repositories carry a weekly count; members' projects are counted from their log
+const ours = () => P.some(p => !p.sample), onTrack = () => ours() ? P.filter(p => !p.sample) : P; // examples leave the track once we have a project
 const crewAt = (p, t) => p.hist ? p.hist[Math.max(0, 12 - Math.round((Date.now() - t) / (7 * DAY)))] : p.crew.filter(c => c.at <= t).length;
 const size = p => METRICS.contributors.get(p), unit = p => p.sample ? 'commit' : 'contribution';
 
@@ -87,14 +89,14 @@ const T = $('#toast'); let tt; function toast(m) { const t = T, top = $('#modal'
 /* ---- the track ---- */
 const LANES = 8;
 function buildTrack() {
-  const k = Math.min(LANES, Math.max(P.length, 3));
+  const k = Math.min(LANES, Math.max(onTrack().length, 3));
   put($('#track'), html`${Array.from({ length: k }, (_, i) => html`<div class="lane" aria-hidden="true"><b>${i + 1}</b></div>`)}<div class="when" aria-hidden="true"></div>
-  ${rank(P, METRICS[metric].get).map(p => html`<a class="run off" data-id="${p.id}" href="#p-${p.slug}"><span class="nm"><strong>${p.name}</strong><small><span class="ct">${p.category}</span>${p.featured && html`<span class="spot">Spotlight</span>`}${p.move === null ? html`<span class="mv">New</span>` : p.move ? html`<span class="mv ${p.move < 0 && 'dn'}">${tri}${Math.abs(p.move)} this week</span>` : ''}</small></span>
+  ${rank(onTrack(), METRICS[metric].get).map(p => html`<a class="run off" data-id="${p.id}" href="#p-${p.slug}"><span class="nm"><strong>${p.name}</strong><small><span class="ct">${p.category}</span>${p.featured && html`<span class="spot">Spotlight</span>`}${p.move === null ? html`<span class="mv">New</span>` : p.move ? html`<span class="mv ${p.move < 0 && 'dn'}">${tri}${Math.abs(p.move)} this week</span>` : ''}</small></span>
   <span class="go"><span class="trail" style="--c:${p.color}"><span class="avs">${p.crew.slice(0, 40).sort((a, b) => p.sample ? 0 : a.at - b.at).map((c, i) => html`<i style="--i:${i}" data-at="${c.at}">${av(c.u)}</i>`)}</span>${logo(p)}</span><span class="val"></span></span></a>`)}`);
   if (!P.length) $('#track').insertAdjacentHTML('beforeend', '<a class="run" href="#add" data-act="add" style="align-content:center"><span class="nm"><strong>Lane 1 is free</strong><small>Add the first project</small></span></a>');
 }
 function runTrack(t) {
-  const get = t ? p => crewAt(p, t) : METRICS[metric].get, order = rank(P, get), max = Math.max(1, get(order[0] || { crew: [] })), people = !!t || metric === 'contributors';
+  const get = t ? p => crewAt(p, t) : METRICS[metric].get, order = rank(onTrack(), get), max = Math.max(1, get(order[0] || { crew: [] })), people = !!t || metric === 'contributors';
   const lh = $('#track .lane')?.offsetHeight || 68;
   $('#track').classList.toggle('solid', !people);
   order.forEach((p, i) => {
@@ -111,7 +113,7 @@ function runTrack(t) {
 }
 function tabs() {
   put($('#metrics'), Object.entries(METRICS).map(([k, m]) => html`<button type="button" data-metric="${k}" aria-pressed="${k === metric}">${m.tab}</button>`));
-  $('#note').textContent = NOTES[metric] + (S.config.samples ? ' These are well-known GitHub projects shown as examples, not projects of this Discord. Numbers from 22 December 2026.' : '');
+  $('#note').textContent = NOTES[metric] + (S.config.samples && !ours() ? ' These are well-known GitHub projects shown as examples, not projects of this Discord. Numbers from 22 December 2026.' : '');
 }
 function stopRace() { clearTimeout(racing); racing = 0; $('#track').classList.remove('racing'); $('#replay span').textContent = 'Replay 12 weeks'; }
 function race() {
@@ -132,7 +134,7 @@ function shown() {
   const q = F.q.trim().toLowerCase();
   const hit = P.filter(p => (F.cat === 'All' || p.category === F.cat) && (!F.open || p.help) &&
     (!q || [p.name, p.tagline, p.stack, p.category, ...p.crew.map(c => c.u.name + ' ' + c.u.username)].join(' ').toLowerCase().includes(q)));
-  return F.sort === 'new' ? hit.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) : rank(hit, METRICS[F.sort].get);
+  return F.sort === 'new' ? hit.sort((a, b) => !!a.sample - !!b.sample || new Date(b.created_at) - new Date(a.created_at)) : rank(hit, METRICS[F.sort].get);
 }
 function list() {
   const el = $('#list'), old = new Map($$('#list .row').map(r => [r.dataset.id, r.getBoundingClientRect().top])), rows = shown();
@@ -154,25 +156,25 @@ function list() {
 /* ---- people + feed ---- */
 const recent = u => u.sample ? u.r90 : u.log.filter(e => e.at > Date.now() - 90 * DAY).length, nproj = u => u.on.length, did = u => s(recent(u), u.sample ? 'commit' : 'contribution');
 function people() {
-  const top = [...U.values()].filter(recent).sort((a, b) => recent(b) - recent(a) || nproj(b) - nproj(a) || a.name.localeCompare(b.name));
-  $('#people h2').textContent = S.config.samples ? 'Most active contributors' : 'Most active members';
-  $('#people .lead').textContent = S.config.samples ? 'Last 90 days. Commits for the example projects.' : 'Counted over the last 90 days.';
+  const eg = S.config.samples && !ours(), top = [...U.values()].filter(u => eg || !u.sample).filter(recent).sort((a, b) => recent(b) - recent(a) || nproj(b) - nproj(a) || a.name.localeCompare(b.name));
+  $('#people h2').textContent = eg ? 'Most active contributors' : 'Most active members';
+  $('#people .lead').textContent = eg ? 'Last 90 days. Commits for the example projects.' : 'Counted over the last 90 days.';
   const pod = [1, 0, 2].filter(i => top[i]);
   put($('#podium'), top.length ? pod.map(i => { const u = top[i]; return html`<a href="#u-${u.username}">${av(u, i ? 'l' : 'xl')}<strong>${u.name}</strong><span class="step" style="--s:${[230, 180, 145][i]}px">${i + 1}<small>${did(u)}</small></span></a>`; }) : html`<p style="grid-column:1/-1;padding-bottom:48px">The podium is empty. Log a contribution to take the top step.</p>`);
   put($('#runners'), top.slice(3, 10).map((u, i) => html`<li><a href="#u-${u.username}"><span class="rk">${i + 4}</span>${av(u)}<span><strong>${u.name}</strong><small>${u.role || u.on.map(o => o.p.name).join(', ')}</small></span><span class="num" style="font-size:24px" aria-label="${did(u)}">${n(recent(u))}</span></a></li>`));
 }
 function feed() {
-  const all = P.flatMap(p => p.sample ? p.log.slice(-1) : p.log).sort((a, b) => b.at - a.at).slice(0, 7);
+  const all = onTrack().flatMap(p => p.sample ? p.log.slice(-1) : p.log).sort((a, b) => b.at - a.at).slice(0, 7);
   put($('#feed'), all.length ? all.map(e => html`<li>${av(e.u)}<div><a href="#u-${e.u.username}">${e.u.name}</a> on <a href="#p-${e.p.slug}">${e.p.name}</a> <time>${ago(e.at)}</time><p>${e.note}</p></div></li>`) : html`<li style="display:block">Nothing logged yet.</li>`);
 }
 function account() {
   const bn = $('#notice'); bn.hidden = !S.config.notice; bn.textContent = S.config.notice || '';
-  put($('#account'), html`${S.admin && html`<button class="btn line" type="button" data-act="admin">Admin</button>`}<button class="btn" type="button" data-act="add">Add project</button>${S.me ? html`<button class="me" type="button" data-act="me">${av(U.get(S.me) || { id: 0, name: '?' })}<span>${U.get(S.me)?.name}</span></button>` : html`<button class="btn line" type="button" data-act="signin">Sign in</button>`}`);
+  put($('#account'), html`${(S.admin || S.config.openAdmin) && html`<button class="btn line" type="button" data-act="admin">Admin</button>`}<button class="btn" type="button" data-act="add">Add project</button>${S.me ? html`<button class="me" type="button" data-act="me">${av(U.get(S.me) || { id: 0, name: '?' })}<span>${U.get(S.me)?.name}</span></button>` : html`<button class="btn line" type="button" data-act="signin">Sign in</button>`}`);
 }
 
 /* ---- sheets ---- */
 const stat = (v, l) => html`<div><b>${v}</b><span>${l}</span></div>`;
-const isAdmin = () => !!S.admin;
+const isAdmin = () => !!S.full;
 const entry = (e, who) => html`<li><span>${e.note}</span><span class="meta">${who ? html`<a href="#u-${e.u.username}">${e.u.name}</a>` : html`<a href="#p-${e.p.slug}">${e.p.name}</a>`}<span>${KINDS[e.kind]}</span><span>${ago(e.at)}</span>${link(e.url) && html`<a href="${e.url}" target="_blank" rel="noopener nofollow">See the work</a>`}${e.confirmed && html`<span class="ok">Confirmed by owner</span>`}
   ${S.me && e.p.owner_id === S.me && !e.confirmed && e.user_id !== S.me && html`<button class="txt" type="button" data-act="confirm" data-id="${e.id}">Confirm</button>`}${S.me && (e.user_id === S.me || e.p.owner_id === S.me || isAdmin()) && html`<button class="txt" type="button" data-act="unlog" data-id="${e.id}">Remove</button>`}</span></li>`;
 function projectSheet(p, fresh) {
@@ -289,18 +291,19 @@ const SYNC = { missing: 'Repository not found or private', limit: 'GitHub limit 
 const toggle = (k, t, d) => html`<button class="tog" type="button" role="switch" aria-checked="${A.settings[k]}" data-act="set" data-key="${k}"><span><b>${t}</b><small>${d}</small></span><i></i></button>`;
 const abtn = (act, id, label, o = {}) => html`<button class="btn line sm" type="button" data-act="${act}" data-id="${id}" ${o.key && html`data-key="${o.key}" data-v="${o.v ? 1 : 0}"`} ${o.ask && html`data-ask="${o.ask}"`}>${label}</button>`;
 function adminSheet() {
-  if (!S.admin) return html`${X}<div class="body"><h2>Admins only</h2><p>Sign in with an admin account to open this page.</p></div>`;
+  if (!S.admin) return html`${X}<div class="body"><h2>Admins only</h2><p>${S.config.openAdmin ? 'The panel is open to every member for testing. Sign in to use it.' : 'Sign in with an admin account to open this page.'}</p>${!S.me && html`<button class="btn" type="button" data-act="admin" style="justify-self:start">Sign in</button>`}</div>`;
   if (!A) return html`${X}<div class="body"><h2>Admin</h2><p>Loading…</p></div>`;
   const bad = A.projects.filter(p => p.sync_error), tabs = { overview: 'Overview', projects: `Projects ${A.projects.length}`, members: `Members ${A.users.length}`, review: `To confirm ${A.waiting.length}` };
   const find = html`<input id="a-q" type="search" value="${aq}" placeholder="Find by name" aria-label="Find by name">`, none = t => html`<div class="empty">${t}</div>`;
   return html`${X}<div class="adm"><h2>Admin</h2><div class="chips" role="group" aria-label="Section">${Object.entries(tabs).map(([k, l]) => html`<button type="button" data-act="atab" data-tab="${k}" aria-pressed="${k === atab}">${l}</button>`)}</div>
-  ${atab === 'overview' && html`<div class="togs">${toggle('samples', 'Show sample data', 'Well-known GitHub projects that fill the page as examples. Turning this off never touches your own data.')}${toggle('signups', 'Allow new accounts', 'Turn off to stop new people from registering. Members can still sign in.')}${toggle('review', 'Check new projects first', 'New projects stay hidden until an admin shows them.')}</div>
+  ${A.open && html`<p class="helpbox">${A.full ? `Every member can open this panel for testing until ${new Date(A.openUntil).toLocaleDateString('en', { day: 'numeric', month: 'long' })}. They cannot delete, block or reset anything.` : 'Test mode: you can use every switch here. Deleting, blocking and passwords are kept for real admins.'}</p>`}
+  ${atab === 'overview' && html`<div class="togs">${A.full && A.open && toggle('openAdmin', 'Open this panel to everyone', 'For testing only. Turn it off when you are done.')}${toggle('samples', 'Show sample data', 'Well-known GitHub projects that fill the page as examples. Turning this off never touches your own data.')}${toggle('signups', 'Allow new accounts', 'Turn off to stop new people from registering. Members can still sign in.')}${toggle('review', 'Check new projects first', 'New projects stay hidden until an admin shows them.')}</div>
   <div><h3>Announcement</h3><p class="meta2">A yellow strip at the top of the site. Leave it empty to remove it.</p><div class="withbtn"><input id="a-notice" maxlength="160" value="${A.settings.notice}" placeholder="Hack night this Friday at 20:00" aria-label="Announcement"><button class="btn" type="button" data-act="notice">Save</button></div></div>
   <div><h3>GitHub</h3><p>${`Every repository is checked again after ${A.github.minutes / 60} ${A.github.minutes === 60 ? 'hour' : 'hours'} when someone is on the site, and at least once a day.`}</p>${!A.github.token && html`<p class="helpbox">No GitHub token is set, so GitHub allows only 60 requests an hour. Add GITHUB_TOKEN on the server to check every hour.</p>`}${bad.length ? html`<p class="err">${s(bad.length, 'project')} could not be checked: ${bad.map(p => p.name).join(', ')}.</p>` : A.projects.some(p => p.repo) && html`<p class="ok">All repositories answered.</p>`}</div>
   <div><h3>Admin history</h3>${A.log.length ? html`<ul class="log">${A.log.map(l => html`<li><span>${l.what}</span><span class="meta">${l.who}<span>${since(l.at)}</span></span></li>`)}</ul>` : html`<p class="meta2">Nothing yet.</p>`}</div>`}
-  ${atab === 'projects' && html`${find}<div class="alist">${A.projects.length ? A.projects.map(p => html`<div class="arow" data-find="${p.name.toLowerCase()}"><div><b>${p.name}</b>${p.hidden && html`<span class="need">Hidden</span>`}${p.featured && html`<span class="need">Spotlight</span>`}<small>${p.repo ? `${p.repo}, ${p.sync_error ? SYNC[p.sync_error] : p.synced_at ? 'checked ' + since(p.synced_at) : 'not checked yet'}` : 'No GitHub repository'}</small></div><div class="abtns">${abtn('proj', p.slug, p.hidden ? 'Show' : 'Hide', { key: 'hidden', v: !p.hidden })}${abtn('proj', p.slug, p.featured ? 'End spotlight' : 'Spotlight', { key: 'featured', v: !p.featured })}${p.repo && abtn('resync', p.slug, 'Check GitHub')}${abtn('adelete', p.slug, 'Delete')}</div></div>`) : none('No real projects yet. Example projects are not listed here.')}</div>`}
-  ${atab === 'members' && html`${find}<div class="alist">${A.users.map(u => html`<div class="arow" data-find="${(u.name + ' ' + u.username).toLowerCase()}"><div><b>${u.name}</b>${u.owner ? html`<span class="need">Owner</span>` : u.is_admin && html`<span class="need">Admin</span>`}${u.banned && html`<span class="need">Blocked</span>`}<small>@${u.username}, ${s(u.n, 'contribution')}, joined ${ago(+new Date(u.created_at))}</small></div><div class="abtns">${u.id !== S.me && !u.owner && (A.owner || !u.is_admin) && html`${A.owner && !u.banned && abtn('user', u.id, u.is_admin ? 'Remove admin' : 'Make admin', { key: 'admin', v: !u.is_admin, ask: u.is_admin ? '' : 'Click again to confirm' })}${u.has_pass && abtn('reset', u.id, 'Reset password')}${abtn('user', u.id, u.banned ? 'Unblock' : 'Block', { key: 'banned', v: !u.banned, ask: u.banned ? '' : 'Click again to block' })}`}</div></div>`)}</div>`}
-  ${atab === 'review' && html`<p class="meta2">These already count in the ranking. Confirm the real ones and remove spam.</p><div class="alist">${A.waiting.length ? A.waiting.map(c => html`<div class="arow"><div><b>${c.note}</b><small>${c.person} on ${c.project}, ${KINDS[c.kind]}, ${ago(+new Date(c.at))}${link(c.url) && html` <a href="${c.url}" target="_blank" rel="noopener nofollow">See the work</a>`}</small></div><div class="abtns">${abtn('aconfirm', c.id, 'Confirm')}${abtn('aremove', c.id, 'Remove')}</div></div>`) : none('Nothing to confirm.')}</div>`}</div>`;
+  ${atab === 'projects' && html`${find}<div class="alist">${A.projects.length ? A.projects.map(p => html`<div class="arow" data-find="${p.name.toLowerCase()}"><div><b>${p.name}</b>${p.hidden && html`<span class="need">Hidden</span>`}${p.featured && html`<span class="need">Spotlight</span>`}<small>${p.repo ? `${p.repo}, ${p.sync_error ? SYNC[p.sync_error] : p.synced_at ? 'checked ' + since(p.synced_at) : 'not checked yet'}` : 'No GitHub repository'}</small></div><div class="abtns">${abtn('proj', p.slug, p.hidden ? 'Show' : 'Hide', { key: 'hidden', v: !p.hidden })}${abtn('proj', p.slug, p.featured ? 'End spotlight' : 'Spotlight', { key: 'featured', v: !p.featured })}${p.repo && abtn('resync', p.slug, 'Check GitHub')}${A.full && abtn('adelete', p.slug, 'Delete')}</div></div>`) : none('No real projects yet. Example projects are not listed here.')}</div>`}
+  ${atab === 'members' && html`${find}<div class="alist">${A.users.map(u => html`<div class="arow" data-find="${(u.name + ' ' + u.username).toLowerCase()}"><div><b>${u.name}</b>${u.owner ? html`<span class="need">Owner</span>` : u.is_admin && html`<span class="need">Admin</span>`}${u.banned && html`<span class="need">Blocked</span>`}<small>@${u.username}, ${s(u.n, 'contribution')}, joined ${ago(+new Date(u.created_at))}</small></div><div class="abtns">${A.full && u.id !== S.me && !u.owner && (A.owner || !u.is_admin) && html`${A.owner && !u.banned && abtn('user', u.id, u.is_admin ? 'Remove admin' : 'Make admin', { key: 'admin', v: !u.is_admin, ask: u.is_admin ? '' : 'Click again to confirm' })}${u.has_pass && abtn('reset', u.id, 'Reset password')}${abtn('user', u.id, u.banned ? 'Unblock' : 'Block', { key: 'banned', v: !u.banned, ask: u.banned ? '' : 'Click again to block' })}`}</div></div>`)}</div>`}
+  ${atab === 'review' && html`<p class="meta2">These already count in the ranking. Confirm the real ones and remove spam.</p><div class="alist">${A.waiting.length ? A.waiting.map(c => html`<div class="arow"><div><b>${c.note}</b><small>${c.person} on ${c.project}, ${KINDS[c.kind]}, ${ago(+new Date(c.at))}${link(c.url) && html` <a href="${c.url}" target="_blank" rel="noopener nofollow">See the work</a>`}</small></div><div class="abtns">${A.full ? html`${abtn('aconfirm', c.id, 'Confirm')}${abtn('aremove', c.id, 'Remove')}` : ''}</div></div>`) : none('Nothing to confirm.')}</div>`}</div>`;
 }
 $('#sheet').addEventListener('input', e => { if (e.target.id !== 'a-q') return; aq = e.target.value; const v = aq.trim().toLowerCase(); $$('#sheet .arow').forEach(r => r.hidden = !r.dataset.find.includes(v)); });
 
@@ -311,7 +314,7 @@ const ACT = {
   me: () => { location.hash = 'u-' + U.get(S.me).username; }, profile: profileForm,
   signout: async () => { await save('logout', 'POST', {}); $('#sheet').close(); toast('Signed out'); },
   contribute: b => { const p = P.find(p => p.slug === b.dataset.slug); if (p.sample) return toast('This is an example project. Pick a member\'s project, or add your own.'); need(() => contributeForm(p)); },
-  admin: () => { A = null; location.hash = 'admin'; },
+  admin: () => need(() => { A = null; if (location.hash === '#admin') route(); else location.hash = 'admin'; }, false),
   atab: b => { atab = b.dataset.tab; aq = ''; put($('#sheet'), adminSheet()); $('#sheet').scrollTop = 0; $(`#sheet [data-tab=${atab}]`).focus(); },
   set: b => tell('admin/settings', 'PUT', { [b.dataset.key]: b.getAttribute('aria-checked') !== 'true' }, 'Saved'),
   notice: () => tell('admin/settings', 'PUT', { notice: $('#a-notice').value }, $('#a-notice').value.trim() ? 'Announcement is live' : 'Announcement removed'),
