@@ -21,7 +21,7 @@ let P = [], U = new Map(), metric = 'contributors', racing = 0;
 const F = { q: '', cat: 'All', sort: 'contributors', open: false };
 
 const METRICS = {
-  contributors: { tab: 'Contributors', sort: 'Most contributors', get: p => p.people ?? p.crew.length },
+  contributors: { tab: 'Contributors', sort: 'Most contributors', get: p => p.people ?? Math.max(p.crew.length, p.gh?.people || 0) },
   stars: { tab: 'Stars', sort: 'Most stars', get: p => p.stars ?? 0 },
   growth: { tab: 'Growing fastest', sort: 'Growing fastest', get: p => p.new30 ?? p.crew.filter(c => c.at > Date.now() - 30 * DAY).length },
   commits: { tab: 'Commits', sort: 'Most commits this month', get: p => p.commits30 ?? 0 },
@@ -47,6 +47,13 @@ const rank = (list, get) => [...list].sort((a, b) => !!a.sample - !!b.sample || 
 const ours = () => P.some(p => !p.sample), onTrack = () => ours() ? P.filter(p => !p.sample) : P; // examples leave the track once we have a project
 const crewAt = (p, t) => p.hist ? p.hist[Math.max(0, 12 - Math.round((Date.now() - t) / (7 * DAY)))] : p.crew.filter(c => c.at <= t).length;
 const size = p => METRICS.contributors.get(p), unit = p => p.sample ? 'commit' : 'contribution';
+// Contributor faces: Discord members who logged, plus GitHub committers for projects with a repo, capped to the real count.
+function faces(p) {
+  if (p.sample || !p.gh || !(p.gh.top && p.gh.top.length)) return p.crew;
+  const have = new Set(p.crew.map(c => (c.u.github || '').toLowerCase()).filter(Boolean));
+  const extra = p.gh.top.filter(g => !have.has(g.login.toLowerCase())).map((g, i) => ({ at: 0, n: g.n, kinds: new Set(['code']), u: { id: -2000 - i, name: g.login, github: g.login, avatar: g.avatar, external: true } }));
+  return [...p.crew, ...extra].slice(0, Math.max(p.crew.length, size(p)));
+}
 
 function take(state) {
   if (state.config.samples && window.SAMPLE) { const x = SAMPLE(); state = { ...state, projects: [...state.projects, ...x.projects], users: [...state.users, ...x.users], contributions: [...state.contributions, ...x.contributions] }; }
@@ -92,7 +99,7 @@ function buildTrack() {
   const k = Math.min(LANES, Math.max(onTrack().length, 3));
   put($('#track'), html`${Array.from({ length: k }, (_, i) => html`<div class="lane" aria-hidden="true"><b>${i + 1}</b></div>`)}<div class="when" aria-hidden="true"></div>
   ${rank(onTrack(), METRICS[metric].get).map(p => html`<a class="run off" data-id="${p.id}" href="#p-${p.slug}"><span class="nm"><strong>${p.name}</strong><small><span class="ct">${p.category}</span>${p.featured && html`<span class="spot">Spotlight</span>`}${p.move === null ? html`<span class="mv">New</span>` : p.move ? html`<span class="mv ${p.move < 0 && 'dn'}">${tri}${Math.abs(p.move)} this week</span>` : ''}</small></span>
-  <span class="go"><span class="trail" style="--c:${p.color}"><span class="avs">${p.crew.slice(0, 40).sort((a, b) => p.sample ? 0 : a.at - b.at).map((c, i) => html`<i style="--i:${i}" data-at="${c.at}">${av(c.u)}</i>`)}</span>${logo(p)}</span><span class="val"></span></span></a>`)}`);
+  <span class="go"><span class="trail" style="--c:${p.color}"><span class="avs">${faces(p).slice(0, 40).sort((a, b) => p.sample ? 0 : a.at - b.at).map((c, i) => html`<i style="--i:${i}" data-at="${c.at}">${av(c.u)}</i>`)}</span>${logo(p)}</span><span class="val"></span></span></a>`)}`);
   if (!P.length) $('#track').insertAdjacentHTML('beforeend', '<a class="run" href="#add" data-act="add" style="align-content:center"><span class="nm"><strong>Lane 1 is free</strong><small>Add the first project</small></span></a>');
 }
 function runTrack(t) {
@@ -133,7 +140,7 @@ function race() {
 function shown() {
   const q = F.q.trim().toLowerCase();
   const hit = P.filter(p => (F.cat === 'All' || p.category === F.cat) && (!F.open || p.help) &&
-    (!q || [p.name, p.tagline, p.stack, p.category, ...p.crew.map(c => c.u.name + ' ' + c.u.username)].join(' ').toLowerCase().includes(q)));
+    (!q || [p.name, p.tagline, p.stack, p.category, ...faces(p).map(c => c.u.name + ' ' + (c.u.username || c.u.github || ''))].join(' ').toLowerCase().includes(q)));
   return F.sort === 'new' ? hit.sort((a, b) => !!a.sample - !!b.sample || new Date(b.created_at) - new Date(a.created_at)) : rank(hit, METRICS[F.sort].get);
 }
 function list() {
@@ -145,7 +152,7 @@ function list() {
   put(el, rows.length ? rows.map((p, i) => {
     const w = weeks(p), m = Math.max(1, ...w);
     return html`<a class="row" data-id="${p.id}" href="#p-${p.slug}"><span class="rk">${i + 1}</span>${logo(p)}<span><strong>${p.name}</strong>${p.featured && html`<span class="need spot">Spotlight</span>`}${p.sample && html`<span class="eg">Example</span>`}${p.help && html`<span class="need">Needs help</span>`}<span class="tl">${p.tagline}</span></span>
-    <span class="stack">${p.crew.slice(0, 5).map(c => av(c.u, 's'))}${size(p) > 5 && html`<span class="more">+${n(size(p) - 5)}</span>`}</span>
+    <span class="stack">${faces(p).slice(0, 5).map(c => av(c.u, 's'))}${size(p) > 5 && html`<span class="more">+${n(size(p) - 5)}</span>`}</span>
     <span class="spark" aria-hidden="true"><div>${w.map(x => html`<i style="height:${x / m * 100}%"></i>`)}</div><small>12 weeks</small></span>
     <span class="st"><b>${n(size(p))}</b><small>${size(p) === 1 ? 'person' : 'people'}</small></span><span class="st star"><b>${n(third === 'stars' ? p.stars : METRICS[third].get(p))}</b><small>${lab}</small></span></a>`;
   }) : P.length ? html`<div class="empty"><strong>No project matches these filters.</strong><button class="btn" type="button" data-act="clear">Clear filters</button></div>`
@@ -189,8 +196,10 @@ function projectSheet(p, fresh) {
   <div><h3>About</h3><p class="pre">${p.about || p.tagline}</p></div>
   ${tags(p.stack).length > 0 && html`<div><h3>Built with</h3><div class="tags">${tags(p.stack).map(t => html`<span>${t}</span>`)}</div></div>`}
   <div><h3>Contributors over 12 weeks</h3><div class="grow ${m > 999 && 'big'}">${w.map((x, i) => html`<div>${x > 0 && html`<b>${n(x)}</b>`}<i style="--i:${i};height:${x / m * 82}%"></i></div>`)}</div><div class="ends"><span>11 weeks ago</span><span>Today</span></div></div>
-  <div><h3>${p.sample ? 'Some of the people behind it' : 'Who is on it'}</h3><div class="crew">${[...p.crew].sort((a, b) => b.n - a.n || a.at - b.at).map(c => html`<a href="#u-${c.u.username}" class="${fresh && c.u.id === S.me && 'new'}">${av(c.u)}<span><strong>${c.u.name}</strong><small>${p.sample ? '@' + c.u.github : c.u.id === p.owner_id ? 'Owner' : c.u.role || [...c.kinds].map(k => KINDS[k]).join(', ')}</small><small>${s(c.n, unit(p))}, last ${ago(c.last)}</small></span></a>`)}</div></div>
-  ${p.gh && html`<div><h3>On GitHub</h3>${p.gh.top.length > 0 && html`<div class="ghp">${p.gh.top.map(g => html`<a href="https://github.com/${g.login}" target="_blank" rel="noopener" title="${g.login}, ${s(g.n, 'commit')}">${av({ id: g.n, name: g.login, avatar: g.avatar })}<span>${g.login}</span></a>`)}</div>`}<p class="meta2">${[p.gh.people != null && `${p.gh.people >= 100 ? '100+' : p.gh.people} ${p.gh.people === 1 ? 'person has' : 'people have'} committed code.`, `${s(p.gh.issues, 'open issue')} and pull requests.`, p.gh.pushed && `Last push ${ago(+new Date(p.gh.pushed))}.`, p.synced_at && `Checked ${since(p.synced_at)}.`].filter(Boolean).join(' ')}</p></div>`}
+  <div><h3>${p.sample ? 'Some of the people behind it' : 'Who is on it'}</h3><div class="crew">${[...faces(p)].sort((a, b) => b.n - a.n || a.at - b.at).map(c => c.u.external
+    ? html`<a href="https://github.com/${c.u.github}" target="_blank" rel="noopener">${av(c.u)}<span><strong>${c.u.name}</strong><small>Committed on GitHub</small><small>${s(c.n, 'commit')}</small></span></a>`
+    : html`<a href="#u-${c.u.username}" class="${fresh && c.u.id === S.me && 'new'}">${av(c.u)}<span><strong>${c.u.name}</strong><small>${p.sample ? '@' + c.u.github : c.u.id === p.owner_id ? 'Owner' : c.u.role || [...c.kinds].map(k => KINDS[k]).join(', ')}</small><small>${s(c.n, unit(p))}, last ${ago(c.last)}</small></span></a>`)}</div></div>
+  ${p.gh && html`<div><h3>On GitHub</h3><p class="meta2">${[p.gh.people != null && `${p.gh.people >= 100 ? '100+' : p.gh.people} ${p.gh.people === 1 ? 'person has' : 'people have'} committed code.`, `${s(p.gh.issues, 'open issue')} and pull requests.`, p.gh.pushed && `Last push ${ago(+new Date(p.gh.pushed))}.`, p.synced_at && `Checked ${since(p.synced_at)}.`].filter(Boolean).join(' ')}</p></div>`}
   <div><h3>${p.sample ? 'Latest commits' : 'Contribution log'}</h3><ul class="log">${[...p.log].reverse().slice(0, 30).map(e => entry(e, 1))}</ul></div>
   <p style="color:var(--dim)">${p.category} project${p.by ? ` by ${p.by}, created` : owner ? `, started by ${owner.name}` : ''} ${ago(+new Date(p.created_at))}.</p>
   ${mine && html`<div class="owner"><button class="btn" type="button" data-act="edit" data-slug="${p.slug}">Edit project</button><button class="btn line" type="button" data-act="delete" data-slug="${p.slug}">Delete project</button></div>`}</div>`;
@@ -344,7 +353,7 @@ $('#open').addEventListener('change', e => { F.open = e.target.checked; list(); 
 $('#sort').addEventListener('change', e => { F.sort = e.target.value; list(); });
 put($('#sort'), [...Object.entries(METRICS).map(([k, m]) => html`<option value="${k}">${m.sort}</option>`), html`<option value="new">Newest</option>`]);
 const ro = new ResizeObserver(() => { if (!racing && P.length) runTrack(); }); ro.observe(document.body);
-addEventListener('claude:export', e => e.detail.setRows('#list', shown().map((p, i) => ({ Rank: i + 1, Project: p.name, About: p.tagline, Category: p.category, Contributors: p.crew.length, Stars: p.stars, Forks: p.forks, 'Commits (30 days)': p.commits30, 'Help wanted': p.help }))));
+addEventListener('claude:export', e => e.detail.setRows('#list', shown().map((p, i) => ({ Rank: i + 1, Project: p.name, About: p.tagline, Category: p.category, Contributors: size(p), Stars: p.stars, Forks: p.forks, 'Commits (30 days)': p.commits30, 'Help wanted': p.help }))));
 
 function draw(fresh) {
   stopRace(); account(); tabs(); if (!CATS.includes(F.cat) || !P.some(p => p.category === F.cat)) F.cat = 'All'; buildTrack(); void $('#track').offsetWidth;
